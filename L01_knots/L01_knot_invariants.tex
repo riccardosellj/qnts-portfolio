@@ -1,0 +1,519 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usepackage[most]{tcolorbox}
+\usepackage{titlesec}
+\usepackage[colorlinks=true,linkcolor=accent,urlcolor=accent,citecolor=accent]{hyperref}
+
+\definecolor{accent}{HTML}{257DE0}
+\definecolor{ink2}{HTML}{555555}
+\definecolor{boxbg}{HTML}{F3F7FC}
+
+\titleformat{\section}{\large\bfseries}{\thesection.}{0.6em}{}
+\titlespacing*{\section}{0pt}{1.6em}{0.6em}
+\setlist{itemsep=2pt,topsep=4pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.55em}
+
+\newtcolorbox{idea}{colback=boxbg,colframe=accent,boxrule=0pt,leftrule=2.5pt,
+  arc=0pt,left=8pt,right=8pt,top=5pt,bottom=5pt,before skip=8pt,after skip=8pt}
+\newcommand{\code}[1]{\texttt{#1}}
+
+% --- crossings and smoothings (TikZ) -------------------------------------
+\newcommand{\crossing}{%
+  \begin{tikzpicture}[baseline=-0.6ex,line width=1.1pt,scale=0.55]\path (-1.5,-1) rectangle (1.5,1);
+    \draw (-1,-1) -- (1,1);
+    \draw (-1,1) -- (-0.22,0.22);
+    \draw (0.22,-0.22) -- (1,-1);
+  \end{tikzpicture}}
+\newcommand{\smoothA}{%
+  \begin{tikzpicture}[baseline=-0.6ex,line width=1.1pt,scale=0.55]\path (-1.5,-1) rectangle (1.5,1);
+    \draw (-1,1) .. controls (-0.25,0.3) and (-0.25,-0.3) .. (-1,-1);
+    \draw (1,1) .. controls (0.25,0.3) and (0.25,-0.3) .. (1,-1);
+  \end{tikzpicture}}
+\newcommand{\smoothB}{%
+  \begin{tikzpicture}[baseline=-0.6ex,line width=1.1pt,scale=0.55]\path (-1.5,-1) rectangle (1.5,1);
+    \draw (-1,1) .. controls (-0.3,0.25) and (0.3,0.25) .. (1,1);
+    \draw (-1,-1) .. controls (-0.3,-0.25) and (0.3,-0.25) .. (1,-1);
+  \end{tikzpicture}}
+\newcommand{\loopO}{%
+  \begin{tikzpicture}[baseline=-0.6ex,line width=1.1pt,scale=0.55]\path (-1.5,-1) rectangle (1.5,1);
+    \draw (0,0) circle (0.75);
+  \end{tikzpicture}}
+
+\title{\textbf{Knot invariants as anyon amplitudes}\\[4pt]
+  \large A short lesson with code}
+\author{Riccardo Selli\\[2pt]
+  \small Project for Lecture 1 of \emph{Topological Structures in Nonlinear Quantum Systems}\\
+  \small (Advanced Topics in Physics, University of Padova)}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+This project computes the Kauffman bracket, the writhe, the linking number and the
+Jones polynomial of knots and links from their planar-diagram (PD) code, and reads the
+result physically: the same polynomial is the quantum amplitude of a process in which
+anyons are created, braided and annihilated. Abelian anyons (semions) cannot tell the
+Whitehead link or the Borromean rings from rings that are not linked at all; Ising
+anyons see only the Hopf link; Fibonacci anyons see all of them. The same hierarchy
+holds for chirality. Each section explains the physical idea first, then the formula,
+then how the code implements it.
+\end{abstract}
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=\linewidth]{jones_curves.png}
+  \caption{Main result. (a) Probability that all particle--antiparticle pairs return to
+  the vacuum after being braided along a link, for three kinds of anyons.
+  (b) Imaginary part of the Jones polynomial of the trefoil and of its mirror image on
+  the unit circle $A=e^{i\varphi}$.}
+  \label{fig:main}
+\end{figure}
+
+\newpage
+
+% =========================================================================
+\section{Knots, links and diagrams}
+
+\begin{idea}
+A knot is a closed loop of rope in space. Two knots are the same if one can be deformed
+into the other without cutting the rope. The question is how to decide this from a
+drawing.
+\end{idea}
+
+A \textbf{knot} is an embedding of a circle in three-dimensional space; a
+\textbf{link} is several such loops, possibly tangled with each other. To work with a
+knot we draw its shadow on a plane, recording at each \textbf{crossing} which strand
+passes over. This drawing is a \textbf{diagram}. The same knot has infinitely many
+diagrams.
+
+\textbf{Reidemeister's theorem.} Two diagrams represent the same knot if and only if one
+can be turned into the other by a sequence of three local moves:
+
+\begin{center}
+\begin{tabular}{@{}ll@{}}
+\toprule
+Move & What it does \\
+\midrule
+R-I (twist)  & adds or removes a curl in a single strand \\
+R-II (poke)  & slides one strand over another, creating or removing two crossings \\
+R-III (slide)& moves a strand across a crossing formed by two other strands \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+A \textbf{knot invariant} is a quantity computed from a diagram that does not change
+under the three moves. If two diagrams give different values, they are certainly
+different knots. The converse is not guaranteed: two different knots can share an
+invariant. The more knots an invariant tells apart, the stronger it is.
+
+% =========================================================================
+\section{The Kauffman bracket}
+
+\begin{idea}
+Undo every crossing in all possible ways, count how many separate loops remain, and add
+everything up with suitable weights. The weights are fixed by requiring invariance under
+R-II and R-III.
+\end{idea}
+
+\textbf{Smoothings.} At a crossing four arcs meet. They can be reconnected without a
+crossing in two ways, called \textbf{smoothings}: smoothing~A, with weight $A$, and
+smoothing~B, with weight $A^{-1}$. To tell them apart, rotate the over-strand
+counterclockwise: it sweeps two of the four regions around the crossing, and smoothing A
+is the one that joins those two regions.
+
+\textbf{Rules.}
+\begin{equation}
+  \left\langle \loopO \right\rangle = d, \qquad
+  \left\langle \crossing \right\rangle
+  = A \left\langle \smoothA \right\rangle + A^{-1}\left\langle \smoothB \right\rangle .
+\end{equation}
+
+\textbf{State sum.} Applying the second rule to every crossing gives a sum over
+\emph{states}. A state $s$ is a choice of smoothing at each of the $n$ crossings; it
+has $n_A(s)$ A-smoothings, $n_B(s)$ B-smoothings, and leaves $\ell(s)$ separate loops:
+\begin{equation}
+  \langle D \rangle = \sum_{s} A^{\,n_A(s)-n_B(s)}\, d^{\,\ell(s)} .
+  \label{eq:statesum}
+\end{equation}
+
+\textbf{Why $d=-A^2-A^{-2}$.} Expanding the two crossings of an R-II poke gives four
+states. Collecting them,
+\begin{equation}
+  \langle \text{poke} \rangle
+  = \langle \text{two parallel strands} \rangle
+  + \big(A^2 + A^{-2} + d\big)\,\langle \text{other term} \rangle .
+\end{equation}
+Invariance under R-II requires the second term to vanish, hence
+\begin{equation}
+  d = -A^2 - A^{-2} .
+\end{equation}
+Invariance under R-III then follows automatically. The bracket is invariant under R-II
+and R-III, but not under R-I.
+
+% =========================================================================
+\section{Curls and the writhe}
+
+\begin{idea}
+A curl does not change the knot, but it multiplies the bracket by a factor. We need a
+counter of curls in order to remove that factor.
+\end{idea}
+
+\textbf{The factor of a curl.} Expanding the single crossing of a curl, one smoothing
+leaves two loops and the other leaves one. Using $d=-A^2-A^{-2}$,
+\begin{equation}
+  \langle \text{positive curl} \rangle = -A^{3}\,\langle \text{strand} \rangle ,\qquad
+  \langle \text{negative curl} \rangle = -A^{-3}\,\langle \text{strand} \rangle .
+\end{equation}
+
+\textbf{Crossing sign.} The sign needs an \textbf{orientation}, an arrow along the
+rope. At a crossing, walk along the over-strand following its arrow. If the under-strand
+passes from your right to your left the crossing has sign $\varepsilon=+1$; otherwise
+$\varepsilon=-1$.
+
+\textbf{Writhe.}
+\begin{equation}
+  w(D) = \sum_{\text{crossings}} \varepsilon .
+\end{equation}
+The writhe is not an invariant: a positive curl raises it by one, a negative curl lowers
+it by one. This is exactly what is needed, because it changes under R-I in step with the
+bracket. It is unchanged by R-II, whose two crossings have opposite signs, and by R-III.
+
+% =========================================================================
+\section{The Jones polynomial}
+
+\begin{idea}
+Multiply the bracket by $(-A^{-3})^{w}$. The curl factor and the correction cancel, and
+the result is invariant under all three moves.
+\end{idea}
+
+\begin{equation}
+  V(D) = \frac{(-A^{-3})^{\,w(D)}\,\langle D \rangle}{d}, \qquad t = A^{-4}.
+\end{equation}
+A positive curl multiplies the bracket by $-A^{3}$ and the correction by $-A^{-3}$: the
+product is $1$. Dividing by $d$ normalizes the unknot to $V=1$. Written in $t$, the
+result is the \textbf{Jones polynomial}.
+
+\begin{center}
+\begin{tabular}{@{}ll@{}}
+\toprule
+Knot & $V(t)$ \\
+\midrule
+unknot, or any diagram of it & $1$ \\
+right-handed trefoil & $t + t^{3} - t^{4}$ \\
+left-handed trefoil (mirror image) & $t^{-1} + t^{-3} - t^{-4}$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{Chirality.} A mirror image swaps over- and under-crossings, which exchanges $A$
+and $A^{-1}$, so $V_{\text{mirror}}(t) = V(1/t)$. The trefoil polynomial is not
+symmetric under $t\to 1/t$: the trefoil differs from its mirror image.
+
+% =========================================================================
+\section{Links and the linking number}
+
+\begin{idea}
+For two rings the simplest question is: how many times does one wind around the other?
+\end{idea}
+
+Consider only \textbf{mixed crossings}, where one ring passes over the other;
+self-crossings of a ring are ignored. Then
+\begin{equation}
+  \mathrm{lk}(L_1,L_2) = \frac12 \sum_{\text{mixed crossings}} \varepsilon .
+\end{equation}
+Two rings always cross an even number of times, so $\mathrm{lk}$ is an integer.
+
+\textbf{Where it fails.} Two famous links have $\mathrm{lk}=0$ and yet cannot be
+separated.
+\begin{itemize}
+  \item \textbf{Whitehead link}: one ring wraps around the other with a clasp and passes
+        back across itself, so the winding cancels in the count.
+  \item \textbf{Borromean rings}: three rings, no two of which are linked; together they
+        cannot be separated, and removing any one frees the other two.
+\end{itemize}
+The Jones polynomial distinguishes both from separate rings:
+
+\begin{center}
+\begin{tabular}{@{}lcl@{}}
+\toprule
+Link & lk & $V(t)$ \\
+\midrule
+two separate rings & 0 & $-t^{1/2} - t^{-1/2}$ \\
+Hopf link (positive) & 1 & $-t^{5/2} - t^{1/2}$ \\
+Whitehead link & 0 & $t^{7/2} - 2t^{5/2} + t^{3/2} - 2t^{1/2} + t^{-1/2} - t^{-3/2}$ \\
+Borromean rings & 0 & $-t^{3} + 3t^{2} - 2t + 4 - 2t^{-1} + 3t^{-2} - t^{-3}$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+Half-integer powers of $t$ appear for links with an even number of components.
+
+% =========================================================================
+\section{Describing a diagram to a computer: PD codes}
+
+\begin{idea}
+Cut the diagram at every crossing into pieces of rope (arcs), number them, and for each
+crossing list the four arcs that meet there.
+\end{idea}
+
+\textbf{Convention.}
+\begin{enumerate}
+  \item Choose an orientation and number the arcs consecutively along it:
+        $1,2,\dots,2n$ for a knot with $n$ crossings.
+  \item A crossing is a tuple \code{(a, b, c, d)}: the four arcs listed
+        \textbf{counterclockwise}, starting from the \textbf{incoming under-strand}.
+        Hence \code{a}$\to$\code{c} is the under-strand, while \code{b} and \code{d}
+        belong to the over-strand.
+  \item Smoothing A joins \code{(a, b)} and \code{(c, d)}; smoothing B joins
+        \code{(a, d)} and \code{(b, c)}.
+\end{enumerate}
+For example, the trefoil is \code{[(1, 5, 2, 4), (3, 1, 4, 6), (5, 3, 6, 2)]}.
+Rotating a tuple by two positions leaves the bracket unchanged but reads the strand
+backwards; rotating it by one or three positions swaps smoothings A and B, which gives
+the mirror image.
+
+\textbf{Sign from the labels.} The over-strand travels either \code{d}$\to$\code{b} or
+\code{b}$\to$\code{d}. Labels increase along the orientation, so: if the arc after
+\code{d} is \code{b}, the sign is $+1$; if the arc after \code{b} is \code{d}, the sign
+is $-1$.
+
+\textbf{Links.} Arcs are numbered consecutively within each component, and the code
+receives the label range of each component, e.g.\ \code{[(1, 6), (7, 10)]} for the
+Whitehead link. After the last arc of a component comes the first arc of the
+\emph{same} component.
+
+\textbf{A subtle case.} If a component has only two arcs, as each ring of the Hopf
+link, then both tests above are true and the labels do not tell the direction of the
+over-strand. The code reads it from a crossing where that component passes
+\emph{under}: there the under-strand goes \code{a}$\to$\code{c}, so arc \code{c} is the
+one that later enters the over-crossing. Without this rule the negative Hopf link would
+be computed as the positive one.
+
+% =========================================================================
+\section{The algorithm}
+
+The state sum \eqref{eq:statesum} has $2^n$ terms. For each state:
+\begin{enumerate}
+  \item \textbf{choose the smoothings}: \code{itertools.product([0, 1], repeat=n)}
+        lists all states;
+  \item \textbf{join the arcs}: each smoothing produces two pairs of connected arcs;
+  \item \textbf{count the loops} with \code{count\_loops}, a \emph{union-find}: every
+        arc points to a parent, following parents leads to a root that names the loop,
+        and joining two arcs attaches one root to the other; the number of distinct
+        roots is the number of loops;
+  \item \textbf{add the weight} $A^{n_A-n_B} d^{\,\ell}$.
+\end{enumerate}
+The cost grows as $2^n$, comfortable up to about 20 crossings.
+
+\begin{center}
+\small
+\begin{tabular}{@{}ll@{}}
+\toprule
+Function & Returns \\
+\midrule
+\code{count\_loops(pairs)} & number of closed loops \\
+\code{kauffman\_bracket(pd)} & $\langle D\rangle$ as a SymPy expression in $A$ \\
+\code{crossing\_sign(crossing, components, pd)} & $+1$ or $-1$ \\
+\code{writhe(pd, components=None)} & $w(D)$ \\
+\code{linking\_number(pd, components)} & $\mathrm{lk}$ \\
+\code{jones(pd, components=None)} & $V(t)$ \\
+\code{annihilation\_amplitude(pd, components, A\_value)} & $\langle L\rangle/d^{\,n}$ (complex) \\
+\code{annihilation\_probability(pd, components, A\_value)} & its modulus squared \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+% =========================================================================
+\section{Anyons: why knots are physics}
+
+\begin{idea}
+In two dimensions, particles that wind around each other cannot be unwound. The history
+of their braiding is a link in spacetime, and its quantum amplitude is the Kauffman
+bracket.
+\end{idea}
+
+\textbf{Exchanges in 2D.} In three dimensions, exchanging two identical particles twice
+is equivalent to doing nothing, since the path can be shrunk to a point; an exchange
+can only give a phase $\pm1$ (bosons and fermions). In two dimensions a particle
+winding around another cannot be unwound without passing through it. An exchange can
+then give any phase (\textbf{abelian anyons}) or even a matrix
+(\textbf{non-abelian anyons}).
+
+\textbf{Worldlines are links.} In spacetime (2+1 dimensions) a particle--antiparticle
+pair created from the vacuum and later annihilated traces a closed loop. If several
+pairs are braided before annihilating, their loops form a link, whose topology is
+exactly the history of the braiding.
+
+\textbf{The amplitude is the bracket.} The amplitude of such a process is the Kauffman
+bracket of the link evaluated at a value of $A$ that characterizes the anyon type. Witten
+made this precise in 1989: in Chern--Simons theory, the expectation value of Wilson
+loops along a link is the Jones polynomial.
+
+\textbf{Physical values of $A$.} For a consistent anyon theory the loop value must be
+$d = 2\cos\big(\pi/(k+2)\big)$ for an integer level $k$, up to sign:
+
+\begin{center}
+\begin{tabular}{@{}llll@{}}
+\toprule
+Anyon & $A$ & $d$ & Type \\
+\midrule
+semion & $e^{i\pi/6}$ & $-1$ & abelian \\
+Ising & $e^{3\pi i/8}$ & $\sqrt2$ & non-abelian \\
+Fibonacci & $e^{3\pi i/5}$ & $(1+\sqrt5)/2$ & non-abelian, universal for quantum computation \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{Annihilation probability.} Create $n$ pairs, braid them so that their
+worldlines form the link $L$, and bring each particle back to its partner. The
+probability that all pairs return to the vacuum is
+\begin{equation}
+  P(L) = \left| \frac{\langle L \rangle}{d^{\,n}} \right|^{2} .
+\end{equation}
+The denominator is the value of $n$ separate rings, so $P=1$ means that the braiding had
+no observable effect. The writhe only multiplies the amplitude by a phase,
+$|-A^{-3}|=1$, so it does not change $P$.
+
+% =========================================================================
+\section{Results}
+
+\begin{center}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Link & semion & Ising & Fibonacci \\
+\midrule
+two separate rings & 1 & 1 & 1 \\
+Hopf ($\mathrm{lk}=1$) & 1 & \textbf{0} & \textbf{0.146} \\
+Whitehead ($\mathrm{lk}=0$) & 1 & 1 & \textbf{0.549} \\
+Borromean ($\mathrm{lk}=0$) & 1 & 1 & \textbf{0.033} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{itemize}
+  \item \textbf{Semions} always give $P=1$. Being abelian, a braid only multiplies the
+        state by a phase; the Hopf link gives the phase $-1$ of a full winding. Their
+        amplitude depends only on writhes and linking numbers, so they are blind to the
+        Whitehead and Borromean links, which have $\mathrm{lk}=0$.
+  \item \textbf{Ising anyons} detect the Hopf link with certainty: after one winding
+        the pairs never return to the vacuum, and each pair always leaves a particle
+        behind. They still give $P=1$ for the Whitehead and Borromean links.
+  \item \textbf{Fibonacci anyons} distinguish all four links.
+\end{itemize}
+
+\textbf{Chirality} (Fig.~\ref{fig:main}b). On the unit circle $A=e^{i\varphi}$ the
+trefoil and its mirror image have the same real part and opposite imaginary part: a
+mirror image is a braid in the opposite direction, which conjugates the amplitude. At the
+semion and Ising values $V$ is real; for semions $t=e^{-2\pi i/3}$ gives
+$V = t + t^{3} - t^{4} = 1$. These anyons cannot tell left from right. At the Fibonacci
+value the two amplitudes differ.
+
+\begin{idea}
+Stronger knot invariants correspond to richer anyons. The linking number is what abelian
+anyons can measure; the subtler topology of a link requires non-abelian anyons, the same
+property that makes Fibonacci anyons universal for topological quantum computation.
+\end{idea}
+
+% =========================================================================
+\section{Validation}
+
+Running \code{python knot\_invariants.py} reproduces:
+
+\begin{center}
+\small
+\begin{tabular}{@{}lccl@{}}
+\toprule
+Diagram & $w$ & lk & $V(t)$ \\
+\midrule
+single curl & 1 & -- & $1$ \\
+slide-14 diagram (unknot) & 0 & -- & $1$ \\
+trefoil & 3 & -- & $t + t^{3} - t^{4}$ \\
+mirror trefoil & $-3$ & -- & $t^{-1} + t^{-3} - t^{-4}$ \\
+two separate rings & 0 & 0 & $-t^{1/2} - t^{-1/2}$ \\
+Hopf & 2 & 1 & $-t^{5/2} - t^{1/2}$ \\
+negative Hopf & $-2$ & $-1$ & $-t^{-1/2} - t^{-5/2}$ \\
+Whitehead & 1 & 0 & $t^{7/2} - 2t^{5/2} + t^{3/2} - 2t^{1/2} + t^{-1/2} - t^{-3/2}$ \\
+Borromean & 0 & 0 & $-t^{3} + 3t^{2} - 2t + 4 - 2t^{-1} + 3t^{-2} - t^{-3}$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{itemize}
+  \item \textbf{Invariance}: the curl and the slide-14 diagram are both unknots drawn
+        differently; their brackets differ, but $V=1$ for both.
+  \item \textbf{Chirality}: the mirror trefoil gives $V(1/t)$.
+  \item \textbf{Literature}: the polynomials agree with the Knot Atlas, up to the choice
+        of mirror image.
+  \item \textbf{Physics}: the Fibonacci probability for the Hopf link, $0.146$, matches
+        the value $\big|(-A^4-A^{-4})/d\big|^2$ obtained by hand in Lecture 2.
+\end{itemize}
+
+% =========================================================================
+\section{Limitations and extensions}
+
+\textbf{Limitations.}
+\begin{itemize}
+  \item The state sum costs $2^n$ operations. For large diagrams, evaluating $V$ at one
+        numerical value of $t$ through a braid (Temperley--Lieb) representation costs a
+        time polynomial in the number of crossings, for a fixed number of strands.
+  \item Diagrams must be given as PD codes in the convention above.
+  \item A component with two arcs that never passes under another strand has an
+        ambiguous orientation; the code raises an error and asks for a diagram with at
+        least three arcs per component.
+\end{itemize}
+
+\textbf{Extensions.}
+\begin{itemize}
+  \item \textbf{Hyperbolic volume.} Craven, Jejjala and Kar found that one evaluation of
+        the Jones polynomial predicts the hyperbolic volume of a knot complement with an
+        average error of 2.86\% over 1.7 million knots:
+        $\mathrm{Vol} \approx 6.20\,\log\big(|J(e^{3\pi i/4})| + 6.77\big) - 0.94$.
+        Reproducing it with data from KnotInfo is the next project.
+  \item \textbf{Knots in dynamics.} Periodic orbits of a Hamiltonian system with two
+        degrees of freedom are knots in the three-dimensional energy surface, and their
+        topology can force chaos (Thurston--Nielsen). A follow-up project studies the
+        H\'enon--Heiles system with these tools.
+\end{itemize}
+
+% =========================================================================
+\section*{Code}
+\addcontentsline{toc}{section}{Code}
+\begin{itemize}
+  \item \code{knot\_invariants.py}: all invariants, anyon amplitudes, test diagrams
+        (\code{EXAMPLES}).
+  \item \code{figure\_jones\_curves.py}: produces Fig.~\ref{fig:main}.
+\end{itemize}
+Requirements: Python $\geq 3.8$, \code{sympy}, \code{numpy}, \code{matplotlib}.
+
+% =========================================================================
+\section*{References}
+\addcontentsline{toc}{section}{References}
+\begin{enumerate}[label={[\arabic*]},leftmargin=2.2em]
+  \item S.~H.~Simon, \emph{Topological Quantum}, Oxford University Press (2023),
+        chapter~2.
+  \item L.~H.~Kauffman, State models and the Jones polynomial,
+        \emph{Topology} \textbf{26}, 395 (1987).
+  \item V.~F.~R.~Jones, A polynomial invariant for knots via von Neumann algebras,
+        \emph{Bull.\ Amer.\ Math.\ Soc.} \textbf{12}, 103 (1985).
+  \item E.~Witten, Quantum field theory and the Jones polynomial,
+        \emph{Commun.\ Math.\ Phys.} \textbf{121}, 351 (1989).
+  \item J.~Craven, V.~Jejjala, A.~Kar, Disentangling a deep learned volume formula,
+        \emph{JHEP} \textbf{06}, 040 (2021),
+        \href{https://arxiv.org/abs/2012.03955}{arXiv:2012.03955}.
+  \item The Knot Atlas, \url{http://katlas.org}.
+  \item O.~Yakymenko, lecture slides of \emph{Topological Structures in Nonlinear
+        Quantum Systems}, University of Padova.
+\end{enumerate}
+
+\end{document}
